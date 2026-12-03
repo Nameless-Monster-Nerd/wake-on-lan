@@ -24,7 +24,7 @@ sudo docker compose up -d --build
 # 2. On your laptop: install the CLI
 curl -fsSL https://raw.githubusercontent.com/Nameless-Monster-Nerd/wake-on-lan/main/cli/install.sh | bash
 
-# 3. Use it (asks for the API key once, saves it in the Keychain)
+# 3. Use it (asks for the Pi's URL and API key once, then remembers them)
 power off
 power on
 ```
@@ -34,8 +34,10 @@ power on
 ```bash
 power on                 # wake the server
 power off                # suspend the server
+power set-url            # change the saved Pi API URL
 power set-key            # change the saved API key
 power remove-key         # delete the saved API key
+power reset              # clear the saved URL and key, then ask for both again
 power update             # update to the latest release now
 power version            # print the installed version
 power help               # show usage
@@ -48,11 +50,18 @@ POWER_API_URL=http://192.168.1.50:8080 power on
 POWER_API_KEY=abc123 power off
 ```
 
-Save the URL permanently:
+On first use `power` asks for the URL (Enter keeps `http://rpi.local:8080`), checks the
+Pi answers, and saves it to `~/.config/power/.env`. The key goes to the Keychain.
 
-```bash
-mkdir -p ~/.config/power
-echo 'POWER_API_URL=http://192.168.1.50:8080' > ~/.config/power/.env
+```text
+$ power on
+No Pi API URL saved yet.
+Pi API URL [http://rpi.local:8080]: 192.168.1.50:8080
+✓ API URL saved: http://192.168.1.50:8080
+No API key saved yet. Enter the API_KEY from the Pi's .env.
+API key (input hidden):
+✓ key saved to the keychain
+✓ wake signal sent
 ```
 
 Use it in scripts (exit code 0 on success, 1 on any error):

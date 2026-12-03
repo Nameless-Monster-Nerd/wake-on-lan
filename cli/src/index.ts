@@ -26,31 +26,87 @@ const HELP = `Usage: power <command>
 
   on           wake the server (Wake-on-LAN)
   off          suspend the server
+  set-url      set or change the Pi API URL
   set-key      set or change the API key (saved in the keychain)
   remove-key   delete the saved API key
+  reset        clear the saved URL and key, then ask for both again
   update       update to the latest release now
   version      print the installed version
 
-The key is asked for on first use. POWER_API_KEY overrides the saved key.
-API URL: POWER_API_URL, or ${CONFIG_PATH}, default http://rpi.local:8080
+The URL and key are asked for on first use and saved
+(URL in ${CONFIG_PATH}, key in the keychain).
+POWER_API_URL and POWER_API_KEY override the saved values.
 Updates are checked once a day after on/off. POWER_NO_UPDATE=1 turns that off.`;
 
 class CliError extends Error {}
 
 // ---------- settings ----------
 
-async function apiURL(): Promise<string> {
-  let url = process.env.POWER_API_URL;
+const DEFAULT_URL = "http://rpi.local:8080";
+const URL_LINE = /^\s*POWER_API_URL\s*=/;
+
+async function configLines(): Promise<string[]> {
   const file = Bun.file(CONFIG_PATH);
-  if (!url && (await file.exists())) {
-    for (const raw of (await file.text()).split("\n")) {
-      const line = raw.trim();
-      if (line.startsWith("POWER_API_URL=")) {
-        url = line.slice("POWER_API_URL=".length).trim().replace(/^(['"])(.*)\1$/, "$2");
-      }
-    }
+  return (await file.exists()) ? (await file.text()).split("\n") : [];
+}
+
+async function savedURL(): Promise<string | undefined> {
+  const line = (await configLines()).findLast((l) => URL_LINE.test(l));
+  const value = line?.replace(URL_LINE, "").trim().replace(/^(['"])(.*)\1$/, "$2");
+  return value || undefined;
+}
+
+// Accepts "192.168.1.50:8080", "rpi.local:8080/" or a full URL.
+function normalizeURL(input: string): string {
+  const raw = /^https?:\/\//i.test(input.trim()) ? input.trim() : `http://${input.trim()}`;
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new CliError(`"${input}" is not a valid URL`);
   }
-  return (url || "http://rpi.local:8080").replace(/\/+$/, "");
+  return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, "");
+}
+
+// Any HTTP answer means the API is there (it replies 401 to an empty key).
+async function reachable(url: string): Promise<boolean> {
+  try {
+    await fetch(`${url}/power/check`, { method: "POST", body: "{}", signal: AbortSignal.timeout(5_000) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Rewrites the config file with the URL set (or removed when url is undefined).
+async function saveURL(url: string | undefined): Promise<void> {
+  const kept = (await configLines()).filter((l) => !URL_LINE.test(l) && l.trim() !== "");
+  if (url) kept.push(`POWER_API_URL=${url}`);
+  await mkdir(CONFIG_DIR, { recursive: true, mode: 0o700 });
+  await Bun.write(CONFIG_PATH, kept.length ? `${kept.join("\n")}\n` : "");
+}
+
+async function promptAndSaveURL(): Promise<string> {
+  if (!process.stdin.isTTY) throw new CliError("run `power set-url` in a terminal");
+  const current = (await savedURL()) ?? DEFAULT_URL;
+  const answer = (await readLine(`Pi API URL [${current}]: `)).trim();
+  const url = normalizeURL(answer || current);
+
+  if (!(await reachable(url))) {
+    console.error(`power: warning: could not reach ${url}; saving it anyway`);
+  }
+  await saveURL(url);
+  console.error(`✓ API URL saved: ${url}`);
+  return url;
+}
+
+async function apiURL(): Promise<string> {
+  if (process.env.POWER_API_URL) return normalizeURL(process.env.POWER_API_URL);
+  const saved = await savedURL();
+  if (saved) return normalizeURL(saved);
+  if (!process.stdin.isTTY) return DEFAULT_URL; // scripts: don't block on a prompt
+  console.error("No Pi API URL saved yet.");
+  return promptAndSaveURL();
 }
 
 // ---------- API ----------
@@ -117,9 +173,13 @@ async function deleteKey(): Promise<boolean> {
 }
 
 function readHidden(prompt: string): Promise<string> {
-  const stdin = process.stdin;
-  if (!stdin.isTTY) throw new CliError("no API key saved; run `power set-key` in a terminal");
+  if (!process.stdin.isTTY) throw new CliError("no API key saved; run `power set-key` in a terminal");
+  return readLine(prompt, true);
+}
 
+// Reads one line from the terminal in raw mode; hidden input is not echoed.
+function readLine(prompt: string, hidden = false): Promise<string> {
+  const stdin = process.stdin;
   process.stderr.write(prompt);
   stdin.setRawMode(true);
   stdin.resume();
@@ -137,8 +197,13 @@ function readHidden(prompt: string): Promise<string> {
       for (const ch of chunk.toString("utf8")) {
         if (ch === "\r" || ch === "\n") return done();
         if (ch === "\u0003") return done(new CliError("cancelled")); // Ctrl-C
-        if (ch === "\u007f" || ch === "\b") value = value.slice(0, -1); // Backspace
-        else if (ch >= " ") value += ch;
+        if (ch === "\u007f" || ch === "\b") {
+          if (value && !hidden) process.stderr.write("\b \b");
+          value = value.slice(0, -1); // Backspace
+        } else if (ch >= " ") {
+          value += ch;
+          if (!hidden) process.stderr.write(ch);
+        }
       }
     };
     stdin.on("data", onData);
@@ -299,12 +364,23 @@ async function main() {
     case "on":
     case "off":
       return power(command);
+    case "set-url":
+      await promptAndSaveURL();
+      return;
     case "set-key":
       await promptAndSaveKey(await apiURL());
       return;
     case "remove-key":
       console.log((await deleteKey()) ? "✓ key removed from the keychain" : "no key was saved");
       return;
+    case "reset": {
+      await saveURL(undefined);
+      await deleteKey();
+      console.error("✓ cleared the saved API URL and key");
+      if (!process.stdin.isTTY) return; // scripts: just clear
+      await promptAndSaveKey(await promptAndSaveURL());
+      return;
+    }
     case "update":
       await update(true);
       return;
