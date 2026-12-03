@@ -4,7 +4,7 @@
 // The API key lives in the OS keychain (macOS Keychain, libsecret on Linux).
 // POWER_API_KEY in the environment overrides it, for scripts.
 // The API URL comes from POWER_API_URL, then ~/.config/power/.env,
-// then http://rpi.local:8080.
+// then http://rpi:8080.
 
 import { chmod, mkdir, rename, rm, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -42,7 +42,7 @@ class CliError extends Error {}
 
 // ---------- settings ----------
 
-const DEFAULT_URL = "http://rpi.local:8080";
+const DEFAULT_URL = "http://rpi:8080";
 const URL_LINE = /^\s*POWER_API_URL\s*=/;
 
 async function configLines(): Promise<string[]> {
@@ -56,7 +56,7 @@ async function savedURL(): Promise<string | undefined> {
   return value || undefined;
 }
 
-// Accepts "192.168.1.50:8080", "rpi.local:8080/" or a full URL.
+// Accepts "192.168.1.50:8080", "rpi:8080/" or a full URL.
 function normalizeURL(input: string): string {
   const raw = /^https?:\/\//i.test(input.trim()) ? input.trim() : `http://${input.trim()}`;
   let parsed: URL;

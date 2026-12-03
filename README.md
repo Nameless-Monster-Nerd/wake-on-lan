@@ -50,13 +50,15 @@ POWER_API_URL=http://192.168.1.50:8080 power on
 POWER_API_KEY=abc123 power off
 ```
 
-On first use `power` asks for the URL (Enter keeps `http://rpi.local:8080`), checks the
+On first use `power` asks for the URL (Enter keeps `http://rpi:8080`), checks the
 Pi answers, and saves it to `~/.config/power/.env`. The key goes to the Keychain.
+
+`rpi` is the Pi's hostname (e.g. via Tailscale MagicDNS). On a plain home network use `rpi.local:8080` or its IP.
 
 ```text
 $ power on
 No Pi API URL saved yet.
-Pi API URL [http://rpi.local:8080]: 192.168.1.50:8080
+Pi API URL [http://rpi:8080]: 192.168.1.50:8080
 ✓ API URL saved: http://192.168.1.50:8080
 No API key saved yet. Enter the API_KEY from the Pi's .env.
 API key (input hidden):
@@ -121,8 +123,8 @@ Every request is a `POST` with the key in a JSON body.
 ```bash
 KEY=your-api-key
 
-curl -X POST http://rpi.local:8080/power/on  -d "{\"key\":\"$KEY\"}"
-curl -X POST http://rpi.local:8080/power/off -d "{\"key\":\"$KEY\"}"
+curl -X POST http://rpi:8080/power/on  -d "{\"key\":\"$KEY\"}"
+curl -X POST http://rpi:8080/power/off -d "{\"key\":\"$KEY\"}"
 ```
 
 | Response | Meaning |
@@ -136,7 +138,7 @@ curl -X POST http://rpi.local:8080/power/off -d "{\"key\":\"$KEY\"}"
 Check a key without touching the server (`400` = valid, `401` = invalid):
 
 ```bash
-curl -s -o /dev/null -w '%{http_code}\n' -X POST http://rpi.local:8080/power/check -d "{\"key\":\"$KEY\"}"
+curl -s -o /dev/null -w '%{http_code}\n' -X POST http://rpi:8080/power/check -d "{\"key\":\"$KEY\"}"
 ```
 
 ## Configuration (`rpi-api/.env`)
@@ -185,7 +187,7 @@ go test ./...
 
 ```bash
 # Is the API up? (401 means it's running; no number means it isn't)
-curl -s -o /dev/null -w '%{http_code}\n' -X POST http://rpi.local:8080/power/check
+curl -s -o /dev/null -w '%{http_code}\n' -X POST http://rpi:8080/power/check
 
 # Can the Pi see the server? (run on the Pi)
 grep -i aa:bb:cc:dd:ee:ff /proc/net/arp
