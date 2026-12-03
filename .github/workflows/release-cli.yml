@@ -1,0 +1,74 @@
+name: Release CLI
+
+# Push a tag like cli-v1.2.3 (matching cli/package.json) to publish a release.
+on:
+  push:
+    tags: ["cli-v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { os: macos-latest,  target: bun-darwin-arm64, name: power-darwin-arm64 }
+          - { os: macos-latest,  target: bun-darwin-x64,   name: power-darwin-x64 }
+          - { os: ubuntu-latest, target: bun-linux-x64,    name: power-linux-x64 }
+          - { os: ubuntu-latest, target: bun-linux-arm64,  name: power-linux-arm64 }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: cli
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+
+      - name: Check tag matches package.json
+        run: |
+          VERSION="${GITHUB_REF_NAME#cli-v}"
+          PKG="$(bun -e 'console.log(require("./package.json").version)')"
+          [ "$VERSION" = "$PKG" ] || { echo "tag $VERSION != package.json $PKG"; exit 1; }
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+
+      - name: Build
+        run: >
+          bun build src/index.ts --compile --minify
+          --target=${{ matrix.target }}
+          --define "__VERSION__=\"$VERSION\""
+          --outfile dist/${{ matrix.name }}
+
+      - name: Sign (macOS ad-hoc, required on Apple Silicon)
+        if: runner.os == 'macOS'
+        run: codesign --force --sign - dist/${{ matrix.name }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: cli/dist/${{ matrix.name }}
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum power-* > SHA256SUMS && cat SHA256SUMS
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" dist/*
+          --repo "$GITHUB_REPOSITORY"
+          --title "power ${GITHUB_REF_NAME#cli-v}"
+          --generate-notes

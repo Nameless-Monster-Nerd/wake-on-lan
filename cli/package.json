@@ -1,0 +1,17 @@
+{
+  "name": "power",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "bin": { "power": "./src/index.ts" },
+  "scripts": {
+    "on": "bun src/index.ts on",
+    "off": "bun src/index.ts off",
+    "typecheck": "tsc --noEmit",
+    "build": "bun build src/index.ts --compile --minify --outfile dist/power"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5"
+  }
+}

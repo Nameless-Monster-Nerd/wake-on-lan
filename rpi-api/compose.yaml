@@ -1,0 +1,36 @@
+services:
+  rpi-api:
+    build: .
+    image: luslucifer490587/rpi-api:latest
+    container_name: rpi-api
+    restart: unless-stopped
+
+    # Host networking lets the wake packet reach the LAN and lets the
+    # MAC-to-IP lookup read the host's ARP table. The API listens on
+    # LISTEN_ADDR (default :8080) on the host directly.
+    network_mode: host
+
+    # Settings: SERVER_MAC, SERVER_USER, SERVER_PASS, API_PASSWORD, ...
+    env_file: .env
+
+    # Least privilege
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 32m
+    cpus: 0.5
+    pids_limit: 32
+
+    volumes:
+      - ssh-known-hosts:/home/app/.ssh # remembers the server's SSH host key
+
+    logging:
+      driver: json-file
+      options:
+        max-size: 1m
+        max-file: "3"
+
+volumes:
+  ssh-known-hosts:
