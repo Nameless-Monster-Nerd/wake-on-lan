@@ -55,7 +55,7 @@ install() {
   url="https://github.com/$REPO/releases/download/cli-v$version"
 
   tmp="$(mktemp -d)"
-  trap 'rm -rf "$tmp"' EXIT
+  trap "rm -rf '$tmp'" EXIT # expand now; tmp is local
 
   say "Downloading power $version ($name)"
   curl -fL --progress-bar -o "$tmp/$name" "$url/$name"
